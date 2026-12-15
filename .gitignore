@@ -1,0 +1,12 @@
+# Raw extracts contain personal data and stay local.
+data/raw/
+
+# Secrets
+.env
+*.env
+
+# Notebook and Python clutter
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+.venv/

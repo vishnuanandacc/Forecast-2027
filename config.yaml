@@ -1,0 +1,263 @@
+# Settings for the 2027 forecast data build. Code reads every business value from here.
+# Lines marked PLACEHOLDER are not confirmed yet (see "Known open items" in prompts/build_dataset.md).
+# The hashing salt is NOT here: it lives in the ACC_HASH_SALT environment variable.
+
+# --- Time --------------------------------------------------------------------------------------
+
+# Read from the retail store's Shopify shop settings on 2026-12-15 (America/New_York).
+# Confirm the wholesale store uses the same timezone.
+store_timezone: America/New_York
+
+# Timestamps in the raw files that carry no UTC offset are read as this timezone.
+# Timestamps with an offset (for example "-05:00") always use their own offset.
+naive_timestamp_timezone: America/New_York
+
+dates:
+  # Last day included in the build. Orders, refunds, sessions and subscriptions after it are dropped and
+  # logged. Use a Saturday so the last week is complete. PLACEHOLDER: set to the last day of the data pull.
+  end_date: 2026-12-12
+
+# --- Folders (relative to the project root) ----------------------------------------------------
+
+paths:
+  raw: data/raw
+  processed: data/processed
+  reports: reports
+
+# --- Raw files ---------------------------------------------------------------------------------
+# pattern: file name or glob in data/raw/. Several files matching one pattern are stacked.
+# required: if true, the build stops when no file matches.
+
+raw_files:
+  retail_orders:           {pattern: "retail_orders*.csv", required: true}
+  retail_refunds:          {pattern: "retail_refunds*.csv", required: true}
+  wholesale_orders:        {pattern: "wholesale_orders*.csv", required: true}
+  amazon_orders:           {pattern: "amazon_orders.csv", required: true}
+  funnel_daily:            {pattern: "funnel_daily.csv", required: true}
+  funnel_by_source_daily:  {pattern: "funnel_by_source_daily.csv", required: true}
+  recharge_subscriptions:  {pattern: "recharge_subscriptions.csv", required: true}
+  asp_weekly:              {pattern: "asp_weekly.csv", required: false}
+  campaigns:               {pattern: "campaigns.csv", required: true}
+  shopify_reported_totals: {pattern: "shopify_reported_totals.csv", required: true}
+  netsuite_totals:         {pattern: "netsuite_totals.csv", required: true}
+
+# --- Column names ------------------------------------------------------------------------------
+# Left: the name the code uses. Right: the column header in the raw file.
+# If an export uses different headers, change only the right-hand side.
+# Set a column to null when the export doesn't have it; the build then keeps it as an empty column.
+# Only the columns listed here are read; every other column (names, addresses, phones) is never loaded.
+# PLACEHOLDER: the right-hand sides are the expected names until the test pull confirms the export format.
+
+columns:
+  retail_orders:
+    order_id: order_id
+    order_name: order_name
+    created_at: created_at
+    sales_channel: sales_channel
+    email: customer_email
+    customer_id: customer_id
+    gross_sales: gross_sales
+    discounts: discounts
+    net_sales: net_sales
+    refunds: refunds
+    units: units
+    discount_codes: discount_codes
+    tags: tags
+    cancelled_at: cancelled_at
+    test: test
+    financial_status: financial_status
+    source: landing_site            # source/landing site or UTM; null if not available
+    amazon_link: null               # optional extra field that carries the Amazon order id, if that's the link
+
+  retail_refunds:
+    order_id: order_id
+    refunded_at: refund_date
+    refund_amount: refund_amount    # the returns value Shopify subtracts in Net Sales (not shipping or tax)
+
+  wholesale_orders:
+    order_id: order_id
+    created_at: created_at
+    fulfilled_at: fulfilled_at
+    sales_channel: sales_channel
+    email: customer_email
+    company: company
+    gross_sales: gross_sales
+    discounts: discounts
+    net_sales: net_sales
+    units: units
+    tags: tags
+    source: source_name             # used to confirm Faire origin
+    cancelled_at: cancelled_at      # a cancel timestamp or a true/false flag both work
+    test: test
+
+  amazon_orders:
+    amazon_order_id: amazon_order_id
+    link_value: shopify_order_name  # PLACEHOLDER: the Amazon export field that holds the Shopify order key
+
+  funnel_daily:
+    date: date
+    sessions: sessions
+    bounced: bounced_sessions       # a count or a rate; say which under funnel.bounce_input
+    sessions_with_cart: sessions_with_cart_additions
+    sessions_reached_checkout: sessions_that_reached_checkout
+    sessions_converted: sessions_that_completed_checkout
+
+  funnel_by_source_daily:
+    date: date
+    session_source: referrer_source
+    sessions: sessions
+    bounced: bounced_sessions
+    sessions_with_cart: sessions_with_cart_additions
+    sessions_reached_checkout: sessions_that_reached_checkout
+    sessions_converted: sessions_that_completed_checkout
+
+  recharge_subscriptions:
+    subscription_id: subscription_id
+    email: customer_email
+    created_at: created_at
+    cancelled_at: cancelled_at
+    status: status
+    price: price
+    frequency: order_interval_frequency
+
+  asp_weekly:
+    date: week
+    asp: asp
+
+  campaigns:
+    campaign: Campaign
+    group: Group
+    channel: Channel
+    treatment_auto: Treatment (auto)
+    treatment_override: Treatment override
+    start_date: Start date
+    end_date: End date
+    timing: Timing
+    discounted: Discounted?
+    offer_details: Offer details
+    paid_ads: Paid ads?
+
+  shopify_reported_totals:
+    year: year
+    store: store
+    sales_channel: sales_channel
+    net_sales: net_sales
+
+  netsuite_totals:
+    period: period                  # a year (2025) or a month (2025-03)
+    revenue: revenue
+
+# --- Privacy -----------------------------------------------------------------------------------
+
+privacy:
+  # Identifying columns dropped right after the email is scrambled. They are not needed afterwards.
+  drop_after_scrambling: [customer_id, company]
+  # Check 5: column names that suggest personal data, and what a phone number looks like.
+  forbidden_column_pattern: '(?i)(name|email|e_mail|address|phone)'
+  phone_pattern: '(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)'
+
+# --- Exclusions --------------------------------------------------------------------------------
+# Order: after the end date, test, cancelled, $0, employee, wholesale draft (retail only).
+# Each order is removed for the first reason that applies.
+
+exclusions:
+  test_tags: [test]                                  # PLACEHOLDER: plus the export's test flag
+  zero_dollar_tags: [replacement, gifting, influencer]  # PLACEHOLDER
+  # Also drop orders whose discounts cover all gross sales (gross sales minus discounts is 0 or less).
+  zero_dollar_full_discount: true
+  employee_tags: [employee]                          # PLACEHOLDER
+  wholesale_draft:                                   # wholesale orders keyed in as draft orders on the retail store
+    tags: [wholesale]                                # PLACEHOLDER
+    sales_channels: [Draft Orders]                   # PLACEHOLDER; leave empty to match the tags on any channel
+
+# --- Channels ----------------------------------------------------------------------------------
+
+channels:
+  # Forecast channel: the Shopify sales channels that feed it (matched without regard to case).
+  retail_mapping:
+    Website: [Online Store, Shop, Facebook & Instagram]
+    Warehouse (POS): [Point of Sale]
+    Subscriptions: [Recharge Subscription]           # PLACEHOLDER: confirm the exact channel name in the export
+  amazon_channel: Amazon
+  wholesale_channel: Wholesale
+  subscriptions_channel: Subscriptions   # the forecast channel whose sales feed subscriptions_weekly
+  # Retail orders on a channel not listed above keep this label, are listed in the validation report,
+  # and stop the build if one channel is more than this share of retail net sales.
+  unmapped_label: Unmapped
+  unmapped_max_share: 0.005                          # PLACEHOLDER
+  # Order of channels in weekly_channel.
+  order: [Website, Subscriptions, Warehouse (POS), Amazon, Wholesale]
+
+# --- Amazon ------------------------------------------------------------------------------------
+
+amazon:
+  # The retail-orders column (code name, from columns.retail_orders) whose value matches
+  # columns.amazon_orders.link_value. PLACEHOLDER: confirm once the Amazon export arrives.
+  shopify_link_field: order_name
+  # The Shopify sales channel Amazon orders come through. Check 6 reports the share of its orders tagged Amazon.
+  shopify_sales_channel: Online Store
+  # Amazon orders stopped going through Shopify around this date. Check 6 fails if any appear after it.
+  stop_date: 2026-09-30                              # PLACEHOLDER: confirm from the data
+
+# --- Customers ---------------------------------------------------------------------------------
+
+customer_age_buckets:
+  year_1_max_days: 365   # year_1: fewer than this many days since the first order
+  year_2_max_days: 730   # year_2: fewer than this many days; year_3_plus after that
+
+# --- Wholesale ---------------------------------------------------------------------------------
+
+wholesale:
+  faire_rule:
+    field: source          # code name of the wholesale column to test: source, tags or sales_channel
+    contains: [faire]      # an order is Faire if the field contains any of these (case-insensitive)
+  # Check 10 fails if non-Faire orders are more than this share of wholesale net sales in any year.
+  non_faire_max_share: 0.01                          # PLACEHOLDER
+
+# --- Funnel ------------------------------------------------------------------------------------
+
+funnel:
+  # How the bounce column is given: count (bounced sessions), rate_fraction (0.42) or rate_percent (42).
+  bounce_input: count
+  # Session source buckets: Shopify traffic channel values that feed each bucket (matched without regard to case).
+  # Values not listed go to other_bucket and are listed in the validation report. PLACEHOLDER values.
+  source_buckets:
+    Paid social: [Paid social]
+    Paid search: [Paid search]
+    Organic search: [Organic search, Search]
+    Email/SMS: [Email, SMS]
+    Direct: [Direct]
+    Referral/affiliate: [Referral, Affiliates]
+  other_bucket: Other
+
+# --- Campaigns ---------------------------------------------------------------------------------
+
+campaigns:
+  # Campaigns whose final treatment is one of these are dropped. PLACEHOLDER.
+  excluded_treatments: [Exclude]
+  # Groups from the Groups tab. Leave empty to accept any non-blank group.
+  valid_groups: []
+
+# --- Validation (checkpoint 4) -----------------------------------------------------------------
+
+validation:
+  # Check 1: allowed gap = the larger of abs_dollars and pct of Shopify's figure.
+  shopify_tolerance:
+    abs_dollars: 1.0
+    pct: 0.0001
+  # Exclusion reasons whose orders still appear in Shopify's own reports. Their net sales are added back
+  # before comparing to Shopify, so the check proves the extract is complete. Test orders are not in
+  # Shopify's reports, and rows after end_date are outside the period.
+  shopify_reasons_in_reports: [cancelled, zero_dollar, employee, wholesale_draft]
+  # How each store is named in shopify_reported_totals.csv. PLACEHOLDER.
+  shopify_store_names:
+    retail: Antique Candle Co.
+    wholesale: Antique Candle Co. Wholesale
+  # Check 2: allowed gap as a share of NetSuite's figure.
+  netsuite_tolerance:
+    pct: 0.02
+  # Check 11: weekly totals must equal order-level totals to within this many dollars (rounding only).
+  reconciliation_tolerance_dollars: 0.01
+
+report:
+  max_listed_rows: 50   # longest list printed in the validation report (for example, unmatched Amazon orders)
